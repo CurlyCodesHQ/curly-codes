@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Afterglow · ASCII Portrait</title>
+<meta name="description" content="Turn a photo into a living portrait made of ASCII characters. One HTML file, no libraries." />
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080706;color:#fff3e5;font:14px system-ui;overflow:hidden;user-select:none;--gold:#ffc18a;color-scheme:dark}
+canvas{display:block;touch-action:none}
+header,footer,#bar,button,label,.row{display:flex;align-items:center}
+header,footer{position:fixed;left:0;right:0}
+header{top:0;padding:max(14px,env(safe-area-inset-top)) clamp(14px,3vw,46px) 0;gap:8px}
+h1{font:italic 26px Georgia,serif;letter-spacing:-1px;margin:0 auto 0 0}
+h1 span{font:24px monospace;color:var(--gold);vertical-align:middle;margin-right:7px}
+button{border:1px solid #ffffff20;color:inherit;border-radius:22px;background:#191714;height:42px;justify-content:center;gap:8px;padding:0 16px;font:500 13px system-ui;cursor:pointer;transition:background .2s,transform .2s}
+button:hover{background:#332c27}
+button:active{transform:scale(.94)}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
+#save{background:var(--gold);color:#24170c}
+footer{bottom:max(16px,env(safe-area-inset-bottom));flex-direction:column;gap:13px;pointer-events:none}
+#bar,#settings{border:1px solid #ffffff20;background:#191715ed;box-shadow:0 8px 32px #0006;pointer-events:auto}
+#bar{padding:5px;border-radius:40px;gap:3px}
+#bar button{width:44px;border:0;padding:0;background:transparent}
+#bar button:hover,#bar button[aria-expanded=true]{background:#ffffff18}
+#bar .tone{width:34px}
+.tone:after{content:"";width:20px;height:20px;border-radius:50%;background:var(--tone)}
+.tone[aria-pressed=true]:after{outline:1px solid white;outline-offset:3px}
+i{height:20px;width:1px;background:#ffffff24;margin:0 5px}
+#hint{font:11px monospace;letter-spacing:.05em;color:#bcaa9b;text-shadow:0 1px 4px black}
+#settings{position:absolute;bottom:65px;width:min(340px,94vw);padding:20px;border-radius:20px;max-height:68dvh;overflow:auto;backdrop-filter:blur(18px)}
+label,.row{justify-content:space-between}
+input{accent-color:var(--gold);width:100%;margin:12px 0 20px}
+output{font:13px monospace;color:var(--gold)}
+.row button{padding:0 12px;font-size:12px}
+.clean .ui,.calibrating .ui{display:none}
+#calib,#drop{position:fixed;inset:0;display:none;text-align:center;cursor:crosshair}
+.calibrating #calib,.dragging #drop{display:block}
+#calibmsg,#drop{padding:20px;background:#141210ed}
+#cancel{margin:0 auto;position:absolute;bottom:12px;left:50%;transform:translateX(-50%)}
+@media(max-width:480px){header button{padding:0 11px}h1{font-size:23px}#bar button{width:39px}#bar{gap:0}}
+@media(max-width:355px){header svg,h1 span{display:none}#bar button{width:34px}#bar .tone{width:30px}}
+@media(max-height:500px){#hint{display:none}footer{bottom:5px}header{padding-top:5px}}
+</style></head>
+<body>
+<script>if(location.protocol==="file:")alert("Open Studio through a local server. See README.md for the launch command.")</script>
+<canvas id="stage" aria-label="Animated ASCII portrait"></canvas>
+<header class="ui"><h1><span>✳</span>Afterglow</h1>
+<button id="pick" data-icon="M3 6Q3 4 5 4H19Q21 4 21 6V18Q21 20 19 20H5Q3 20 3 18Z M3 16L9 10L14 15L17 12L21 16 M15 8h1">Photo</button>
+<button id="save" data-icon="M12 3V15M7 10L12 15L17 10M4 16V20H20V16">Save</button></header>
+<footer class="ui">
+<div id="hint" role="status">Tap the portrait to send a ripple</div>
+<section id="settings" hidden>
+<label for="detail">Detail <output id="count"></output></label><input type="range" id="detail" min="36" max="152" step="2" value="96">
+<label for="light">Glow <output id="amount"></output></label><input type="range" id="light" min="0" max="100" value="38">
+<div class="row"><button id="eyes">Set eyes</button><button id="guides">Guides</button><button id="reset">Reset all</button></div>
+</section>
+<div id="bar">
+<button class="tone" title="Original" style="--tone:linear-gradient(135deg,#ffdf91,#da5725)" aria-pressed="true"></button>
+<button class="tone" title="Rose" style="--tone:linear-gradient(135deg,#ffe1eb,#ec669c)"></button>
+<button class="tone" title="Ice" style="--tone:linear-gradient(135deg,#cfffff,#438be6)"></button>
+<button class="tone" title="Silver" style="--tone:linear-gradient(135deg,white,#898989)"></button>
+<i></i>
+<button id="play" title="Pause" data-icon="M9 5V19M15 5V19"></button>
+<button id="again" title="Replay" data-icon="M4 10A8.4 8.4 0 1 1 5 17M4 4V10H10"></button>
+<button id="tune" title="Adjust" aria-expanded="false" data-icon="M3 8H6M10 8H21M3 16H14M18 16H21M6 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M14 16a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></button>
+<button id="focus" title="Hide controls" data-icon="M3 9V4H9M15 4H21V9M3 15V20H9M15 20H21V15"></button>
+</div></footer>
+<div id="drop">Drop a photo</div>
+<div id="calib"><div id="calibmsg"></div><button id="cancel">Cancel</button></div>
+<input id="file" type="file" accept="image/*" hidden />
+
+<script>
+/* ==========================================================================
+   ASCII Portrait
+   One file. No libraries. A photo goes in, a portrait made of characters
+   comes out: it decodes itself, breathes, blinks, and follows your cursor.
+
+   Everything below runs on a single <canvas>. The photo is downsampled to a
+   grid of cells, one character per cell, brightness picks the character and
+   the pixel colour paints it. Effects are applied to that grid per frame.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  // ---------------------------------------------------------------- settings
+  var CFG = {
+    ramp: ' .:;=+oxX%#@',     // dark -> light. Swap in a denser ramp for more detail.
+    cols: 58,                // character columns across the portrait
+    glyphAspect: 0.62,       // glyph width / font size for your monospace font
+    cellAspect: 1.10,        // cell height / cell width, keeps the portrait from squashing
+    gamma: 0.56,             // tone curve. Lower = brighter mid-tones.
+    toe: 0.07,               // cut-off below which a cell is left black
+    revealMs: 1500,          // how long the decode animation takes
+    revealTail: 700,         // random stagger on top of the sweep
+    flickerMs: 240,          // how long each cell flickers before it settles
+    blinkEveryMin: 2800,
+    blinkEveryMax: 6400,
+    blinkMs: 160,
+    breathe: 0.9,            // px of vertical sway
+    wind: 1.6,               // px of horizontal shimmer in the hair
+    eyeShiftX: 2.0,          // max pupil travel, in cells
+    eyeShiftY: 1.2,
+    glow: 0.5,
+    glowBlur: 6,
+    cursorDot: false,        // show a soft dot where the cursor is (for demo videos)
+    bg: '#080706'
+  };
+
+  // The demo portrait: a generated character, not a photograph of a person.
+  var DEMO_SRC = 'public/portrait.jpg';
+
+  // Where the eyes and chin sit, as fractions of the photo (0..1).
+  // Press C in the page to get these numbers for any other photo.
+  var FACE = {
+    left:  { x: 0.322, y: 0.527 },
+    right: { x: 0.605, y: 0.476 },
+    chinY: 0.750,
+    eyeW: 0.138,   // fraction of photo width
+    eyeH: 0.048    // fraction of photo height
+  };
+
+  var FONT = 'ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace';
+
+  // ------------------------------------------------------------------ canvas
+  var canvas = document.getElementById('stage');
+  var ctx = canvas.getContext('2d', { alpha: false });
+  var glowCanvas = document.createElement('canvas');
+  var gctx = glowCanvas.getContext('2d');
+
+  var dpr = 1, W = 0, H = 0;
+  var img = null;
+  var grid = null;          // sampled photo, one entry per cell
+  var face = Object.assign({}, FACE);
+  var mouse = { x: 0, y: 0, has: false };
+  var ripples = [];
+  var staticMode = false;
+  var startTime = 0;
+
+  // ------------------------------------------------------------ image sampling
+  // Downsample in halving steps: a single big drawImage skips pixels and gives
+  // blotchy luminance. Halving averages properly, which matters for ASCII.
+  function downsample(source, tw, th) {
+    var w = source.width, h = source.height;
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    var x = c.getContext('2d');
+    x.drawImage(source, 0, 0);
+    while (w > tw * 2 && h > th * 2) {
+      var nw = Math.max(tw, Math.round(w / 2));
+      var nh = Math.max(th, Math.round(h / 2));
+      var n = document.createElement('canvas');
+      n.width = nw; n.height = nh;
+      var nx = n.getContext('2d');
+      nx.imageSmoothingEnabled = true;
+      nx.imageSmoothingQuality = 'high';
+      nx.drawImage(c, 0, 0, nw, nh);
+      c = n; w = nw; h = nh;
+    }
+    var out = document.createElement('canvas');
+    out.width = tw; out.height = th;
+    var ox = out.getContext('2d');
+    ox.imageSmoothingEnabled = true;
+    ox.imageSmoothingQuality = 'high';
+    ox.drawImage(c, 0, 0, tw, th);
+    return ox.getImageData(0, 0, tw, th).data;
+  }
+
+  function buildGrid() {
+    if (!img) return;
+
+    var topPad=clean()?0:H<501?50:Math.max(65,document.querySelector('header').getBoundingClientRect().bottom+6);
+    var foot=clean()?0:H<501?62:Math.max(108,H-document.querySelector('footer').getBoundingClientRect().top+10);
+    var availW=W*.96,availH=Math.max(50,H-topPad-foot);
+    var scale = Math.min(availW / img.width, availH / img.height);
+    var rectW = img.width * scale;
+    var rectH = img.height * scale;
+
+    // A monospace glyph is about 0.62em wide and 0.7em tall of ink, so the
+    // font is sized from the column width and the rows are spaced so the ink
+    // nearly fills each cell. Get this wrong and the portrait looks squashed.
+    var cols = Math.min(CFG.cols,Math.max(8,Math.floor(Math.sqrt(30000*img.width/img.height))));
+    var cellW = rectW / cols;
+    var fs = cellW / CFG.glyphAspect;
+    var cellH = cellW * CFG.cellAspect;
+    var rows = Math.max(8, Math.round(rectH / cellH));
+    cellH = rectH / rows;
+
+    var data = downsample(img, cols, rows);
+    var n = cols * rows;
+    var R = new Uint8Array(n), G = new Uint8Array(n), B = new Uint8Array(n);
+    var L = new Float32Array(n);
+    var i;
+
+    for (i = 0; i < n; i++) {
+      var r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+      R[i] = r; G[i] = g; B[i] = b;
+      L[i] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;   // Rec. 709 luma
+    }
+
+    // Auto-levels. Photos are mostly dark background with a few bright areas;
+    // without this the whole portrait lands in the sparse end of the ramp and
+    // reads as grey noise instead of a face.
+    const raw=L.slice();
+    for(let j=cols+1;j<n-cols-1;j++){
+      if(j%cols===0||j%cols===cols-1)continue;
+      const avg=(raw[j-cols]+raw[j+cols]+raw[j-1]+raw[j+1])*.25;
+      const boost=(raw[j]-avg)*.82;
+      L[j]=Math.max(0,Math.min(1,raw[j]+boost));
+      for(const channel of [R,G,B])channel[j]=Math.max(0,Math.min(255,channel[j]+boost*210))
+    }
+    var sample = [];
+    for (i = 0; i < n; i += 2) sample.push(L[i]);
+    sample.sort(function (a, b) { return a - b; });
+    var black = Math.min(.12,sample[Math.floor(sample.length * 0.21)]*1.03);   // background floor
+    var top = sample[Math.floor(sample.length * 0.985)] || 1;
+    black=Math.min(black,top*.76);
+    var scale = 1 / Math.max(0.18, top - black);
+    for (i = 0; i < n; i++) {
+      var v = Math.pow(Math.min(1, Math.max(0, (L[i] - black) * scale)), CFG.gamma);
+      // Crush the last bit of the background to nothing, so the portrait sits
+      // on true black instead of a faint rectangle of dots.
+      L[i] = v < CFG.toe ? 0 : v;
+    }
+
+    // Per-cell reveal times: a sweep from the top-left with a random tail, so
+    // it decodes like a machine waking up rather than a wipe.
+    var appear = new Float32Array(n);
+    for (var y = 0; y < rows; y++) {
+      for (var x = 0; x < cols; x++) {
+        var k = y * cols + x;
+        var sweep = (x / cols) * 0.55 + (y / rows) * 0.45;
+        appear[k] = sweep * CFG.revealMs + Math.random() * CFG.revealTail;
+      }
+    }
+
+    grid = {
+      cols: cols, rows: rows, cellW: cellW, cellH: cellH,
+      fs: fs,
+      x: (W - cols * cellW) / 2,
+      y: topPad+(availH - rows * cellH) / 2,
+      w: cols * cellW, h: rows * cellH,
+      R: R, G: G, B: B, L: L, appear: appear
+    };
+
+
+  }
+
+  // ------------------------------------------------------------------- effects
+  function eyeBox(e) {
+    var g = grid;
+    var cx = g.x + e.x * g.w;
+    var cy = g.y + e.y * g.h;
+    var hw = face.eyeW * g.w * 0.5;
+    var hh = face.eyeH * g.h * 0.5;
+    return {
+      cx: cx, cy: cy,
+      c0: Math.max(0, Math.floor((cx - hw - g.x) / g.cellW)),
+      c1: Math.min(g.cols - 1, Math.ceil((cx + hw - g.x) / g.cellW)),
+      r0: Math.max(0, Math.floor((cy - hh - g.y) / g.cellH)),
+      r1: Math.min(g.rows - 1, Math.ceil((cy + hh - g.y) / g.cellH))
+    };
+  }
+
+  // How far the pupil travels, in cells, toward the cursor.
+  function pupilShift(box) {
+    if(!mouse.has)return {dc:0,dr:0};
+    var dx = (mouse.has ? mouse.x : W / 2) - box.cx;
+    var dy = (mouse.has ? mouse.y : H / 2) - box.cy;
+    var d = Math.hypot(dx, dy) || 1;
+    var k = Math.min(1, d / (grid.w * 0.30));
+    return {
+      dc: Math.round((dx / d) * k * CFG.eyeShiftX*.58),
+      dr: Math.round((dy / d) * k * CFG.eyeShiftY*.62)
+    };
+  }
+
+  // Blink schedule: a short lid close on a wandering timer.
+  var nextBlink = 2200, blinkAt = -1;
+  function blinkAmount(t) {
+    if (t > nextBlink && blinkAt < 0) blinkAt = t;
+    if (blinkAt >= 0 && t - blinkAt > CFG.blinkMs) {
+      blinkAt = -1;
+      nextBlink = t + CFG.blinkEveryMin + Math.random() * (CFG.blinkEveryMax - CFG.blinkEveryMin);
+    }
+    if (blinkAt < 0) return 0;
+    var p = (t - blinkAt) / CFG.blinkMs;
+    return p < 0.5 ? p * 2 : (1 - p) * 2;   // close, then open
+  }
+
+  // --------------------------------------------------------------------- draw
+  function draw(t) {
+    var g = grid;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = CFG.bg;
+    ctx.fillRect(0, 0, W, H);
+    if (!g) return;
+
+    var cols = g.cols, rows = g.rows, cw = g.cellW, ch = g.cellH;
+    var RAMP = CFG.ramp, last = RAMP.length - 1;
+    var t0 = t - startTime;
+
+    ctx.font = '600 ' + g.fs.toFixed(2) + 'px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    var boxL = eyeBox(face.left), boxR = eyeBox(face.right);
+    var shL = pupilShift(boxL), shR = pupilShift(boxR);
+    var blink = blinkAmount(t0);
+
+    // Buckets by quantised colour: one fillStyle change per bucket instead of
+    // one per character. 10k fillText calls stay smooth this way.
+    var buckets = new Map();
+
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        var i = r * cols + c;
+
+        // reveal
+        var age = t0 - g.appear[i];
+        if (age < 0) continue;
+
+        // eyes: read the cell from a nudged position inside the eye box, so
+        // the pupil follows the cursor without leaving the eye
+        var si = i, inEye = false, box = null, sh = null;
+        if (c >= boxL.c0 && c <= boxL.c1 && r >= boxL.r0 && r <= boxL.r1) {
+          inEye = true; box = boxL; sh = shL;
+        } else if (c >= boxR.c0 && c <= boxR.c1 && r >= boxR.r0 && r <= boxR.r1) {
+          inEye = true; box = boxR; sh = shR;
+        }
+        if(inEye){
+          var ex=((c+.5)*cw+g.x-box.cx)/(face.eyeW*g.w*.5),ey=((r+.5)*ch+g.y-box.cy)/(face.eyeH*g.h*.5);
+          inEye=calibrated && ex*ex+ey*ey<1;
+        }
+        if (inEye) {
+          var sc = Math.min(box.c1, Math.max(box.c0, c - sh.dc));
+          var sr = Math.min(box.r1, Math.max(box.r0, r - sh.dr));
+          si = sr * cols + sc;
+        }
+
+        var lum = g.L[si];
+        var ci = Math.round(lum * last);
+
+        // flicker while the cell is still settling
+        if (age < CFG.flickerMs) {
+          ci = (Math.random() * (last + 1)) | 0;
+        }
+
+        // blink: the lid closes to a line for a moment
+        if(inEye && blink>0.1 && Math.abs(ey)<blink){
+          si=Math.min(rows-1,box.r1)*cols+c;
+          lum=Math.abs(ey)<.22?.13:g.L[si];ci=Math.round(last*lum)
+        }
+        var chr = RAMP.charAt(ci);
+        if (chr === ' ') continue;
+
+        // colour, lifted a little so the portrait glows on black
+        var cr = Math.min(255, g.R[si] * 1.08 + 8);
+        var cg = Math.min(255, g.G[si] * 1.08 + 8);
+        var cb = Math.min(255, g.B[si] * 1.08 + 8);
+
+        // position: breathing, hair shimmer, click ripple
+        if(tone){
+          var light=Math.min(255,Math.pow(lum,1.25)*259);
+          cr=tone===2?light*(.33+.54*lum):light;
+          cg=tone===1?light*(.29+.48*lum):tone===2?light*.88:light;
+          cb=tone===1?light*.82:light
+        }else{
+          cr=cr*1.1+lum*16;cg=cg*1.16+lum*19;cb=cb*1.12+lum*19
+        }
+        cr=Math.min(255,cr);cg=Math.min(255,cg);cb=Math.min(255,cb);
+        var px = g.x + c * cw + cw / 2;
+        var py = g.y + r * ch + ch / 2;
+
+        py += Math.sin(t0 / 1450 + c * 0.045) * CFG.breathe;
+
+        if (r < rows * 0.55 && lum < 0.55) {
+          var fade = 1 - (r / (rows * 0.55));
+          px += Math.sin(t0 / 780 + r * 0.42 + c * 0.06) * CFG.wind * fade;
+        }
+
+        for (var q = 0; q < ripples.length; q++) {
+          var rp = ripples[q];
+          var rad = (t0 - rp.t) * 0.62;
+          var ddx = px - rp.x, ddy = py - rp.y;
+          var dd = Math.hypot(ddx, ddy) || 1;
+          var band = Math.abs(dd - rad);
+          if (band < 46) {
+            var push = (1 - band / 46) * 10 * Math.max(0, 1 - rad / 900);
+            px += (ddx / dd) * push;
+            py += (ddy / dd) * push;
+          }
+        }
+
+        var key = ((cr >> 4) << 8) | ((cg >> 4) << 4) | (cb >> 4);
+        var bucket = buckets.get(key);
+        if (!bucket) {
+          bucket = { r: (cr >> 4) * 16 + 8, g: (cg >> 4) * 16 + 8, b: (cb >> 4) * 16 + 8, items: [] };
+          buckets.set(key, bucket);
+        }
+        bucket.items.push(chr, px, py);
+      }
+    }
+
+    buckets.forEach(function (bucket) {
+      ctx.fillStyle = 'rgb(' + bucket.r + ',' + bucket.g + ',' + bucket.b + ')';
+      var it = bucket.items;
+      for (var k = 0; k < it.length; k += 3) {
+        ctx.fillText(it[k], it[k + 1], it[k + 2]);
+      }
+    });
+
+    // glow: blur a copy of the frame back over itself
+    // Glow: blur a quarter-size copy and add it back. Cheap enough to run
+    // every frame, unlike blurring the full canvas.
+    if (CFG.glow > 0) {
+      var gw = Math.max(1, Math.round(W / 4)), gh = Math.max(1, Math.round(H / 4));
+      if (glowCanvas.width !== gw || glowCanvas.height !== gh) {
+        glowCanvas.width = gw;
+        glowCanvas.height = gh;
+      }
+      gctx.setTransform(1, 0, 0, 1, 0, 0);
+      gctx.clearRect(0, 0, gw, gh);
+      gctx.filter = 'blur(' + Math.max(1, CFG.glowBlur / 2) + 'px)';
+      gctx.drawImage(canvas, 0, 0, gw, gh);
+      gctx.filter = 'none';
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = CFG.glow;
+      ctx.drawImage(glowCanvas, 0, 0, W, H);
+      ctx.restore();
+    }
+
+    // optional cursor dot: makes the eye tracking readable in a screen recording
+    if (CFG.cursorDot && mouse.has) {
+      var gx = mouse.x, gy = mouse.y;
+      var grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, 28);
+      grad.addColorStop(0, 'rgba(255,244,224,0.5)');
+      grad.addColorStop(0.35, 'rgba(255,214,170,0.14)');
+      grad.addColorStop(1, 'rgba(255,200,150,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 28, 0, 6.2832);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,248,236,0.85)';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 4, 0, 6.2832);
+      ctx.fill();
+    }
+
+    // guides (press D)
+    if (showGuides) {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.strokeStyle = '#28e07a';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(g.x, g.y, g.w, g.h);
+      [boxL, boxR].forEach(function (b) {
+        var bw = (b.c1 - b.c0 + 1) * cw, bh = (b.r1 - b.r0 + 1) * ch;
+        ctx.strokeRect(g.x + b.c0 * cw, g.y + b.r0 * ch, bw, bh);
+      });
+      var cy = g.y + face.chinY * g.h;
+      ctx.beginPath();
+      ctx.moveTo(g.x, cy);
+      ctx.lineTo(g.x + g.w, cy);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  var showGuides = false;
+
+  // --------------------------------------------------------------------- loop
+  const $=id=>document.getElementById(id);
+  const clean=()=>document.body.classList.contains('clean');
+  const hint='Tap the portrait to send a ripple';
+  let tone=0, calibrated=true, paused=matchMedia('(prefers-reduced-motion: reduce)').matches, frozen=3000,lastFrame=-100, timer;
+  function message(s){clearTimeout(timer);$('hint').textContent=s;timer=setTimeout(()=>$('hint').textContent=hint,3500)}
+  document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+b.dataset.icon+'"/></svg>'));
+  document.querySelectorAll('[title]').forEach(b=>b.setAttribute('aria-label',b.title));
+  function current(){return paused?frozen:performance.now()-startTime}
+  function refresh(){draw(startTime+current())}
+  function loop(now){
+    requestAnimationFrame(loop);
+    if(paused||!grid||now-lastFrame<30)return;
+    lastFrame=now;
+    ripples=ripples.filter(r=>r.t>now-startTime-2400);
+    draw(now);
+  }
+  function resize(){
+    W=innerWidth;H=innerHeight;
+    dpr=Math.min(2.5,Math.max(1.5,devicePixelRatio),Math.sqrt(5500000/(W*H)));
+    canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
+    canvas.style.width=W+'px';canvas.style.height=H+'px';
+    buildGrid();refresh()
+  }
+  function togglePanel(on){$('settings').hidden=!on;$('tune').setAttribute('aria-expanded',on)}
+  function focusMode(){togglePanel(false);document.body.classList.toggle('clean');resize()}
+  $('focus').onclick=focusMode;
+  $('tune').onclick=()=>togglePanel($('settings').hidden);
+  function updatePlay(){
+    const b=$('play');b.title=paused?'Play':'Pause';b.setAttribute('aria-label',b.title);
+    b.querySelector('path').setAttribute('d',paused?'M6 4L19 12L6 20Z':b.dataset.icon)
+  }
+  updatePlay();
+  $('play').onclick=()=>{
+    if(paused)startTime=performance.now()-frozen;else frozen=current();
+    paused=!paused;updatePlay()
+  };
+  function replay(){ripples=[];blinkAt=-1;nextBlink=3600;startTime=performance.now();frozen=3000;refresh()}
+  $('again').onclick=()=>{paused=false;updatePlay();replay()};
+  const tones=document.querySelectorAll('.tone');
+  tones.forEach((b,i)=>b.onclick=()=>{tone=i;tones.forEach(t=>t.setAttribute('aria-pressed',t===b));refresh()});
+  function adjust(){
+    CFG.cols=+$('detail').value;CFG.glow=$('light').value/100;
+    $('count').textContent=CFG.cols+' columns';$('amount').textContent=$('light').value+'%';
+    if(!grid||grid.cols!==CFG.cols)buildGrid();refresh()
+  }
+  $('light').oninput=$('detail').oninput=adjust;
+  let ticket=0;
+  function setPhoto(src,name){
+    const id=++ticket, im=new Image(), demo=src===DEMO_SRC;
+    function finish(){if(!demo)URL.revokeObjectURL(src)}
+    im.onerror=()=>{finish();message('Could not open image. Try JPG or PNG.')};
+    im.onload=()=>{
+      finish();if(id!==ticket)return;
+      img=im;calibrated=demo;face={...FACE};mouse.has=false;
+      if(!demo){showGuides=false;message('Use Adjust → Set eyes to enable blinking')}
+      buildGrid();replay()
+    };im.src=src
+  }
+  function readFile(f){
+    if(!f)return;
+    if(!f.type.startsWith('image/'))return message('Choose an image file');
+    togglePanel(false);setPhoto(URL.createObjectURL(f),f.name)
+  }
+  $('pick').onclick=()=>$('file').click();
+  $('file').onchange=e=>{readFile(e.target.files[0]);e.target.value=''};
+  window.ondragover=e=>{e.preventDefault();document.body.classList.add('dragging')};
+  window.ondragleave=e=>{if(!e.relatedTarget)document.body.classList.remove('dragging')};
+  window.ondrop=e=>{e.preventDefault();document.body.classList.remove('dragging');readFile(e.dataTransfer.files[0])};
+  canvas.onpointermove=e=>{if(!paused)mouse={x:e.clientX,y:e.clientY,has:true}};
+  canvas.onpointerleave=()=>mouse.has=false;
+  canvas.onpointerdown=e=>{
+    if(clean()){focusMode();return}
+    togglePanel(false);if(paused)return;
+    ripples.push({x:e.clientX,y:e.clientY,t:current()});if(ripples.length>4)ripples.shift()
+  };
+  let points=[];
+  function cancel(){document.body.classList.remove('calibrating')}
+  $('cancel').onclick=e=>{e.stopPropagation();cancel()};
+  $('eyes').onclick=()=>{
+    if(!grid)return;
+    togglePanel(false);points=[];document.body.classList.add('calibrating');
+    $('calibmsg').textContent='Tap the eye on the left'
+  };
+  $('calib').onclick=e=>{
+    const x=(e.clientX-grid.x)/grid.w,y=(e.clientY-grid.y)/grid.h;
+    if(x<0||y<0||x>1||y>1)return;
+    if(!points.length){points.push({x,y});$('calibmsg').textContent='Tap the eye on the right';return}
+    if(x<=points[0].x+.015)return;
+    face.left=points[0];face.right={x,y};face.eyeW=(x-face.left.x)*.49;
+    face.eyeH=face.eyeW*grid.w/grid.h*.6;
+    face.chinY=Math.min(1,(y+face.left.y)/2+face.eyeH*5);
+    calibrated=true;cancel();message('Eye positions saved for this photo');refresh()
+  };
+  $('guides').onclick=()=>{showGuides=!showGuides;refresh()};
+  $('reset').onclick=()=>{
+    message(hint);togglePanel(false);showGuides=false;$('detail').value=96;$('light').value=38;adjust();tones[0].click();setPhoto(DEMO_SRC,'demo')
+  };
+  window.onkeydown=e=>{
+    if(e.ctrlKey||e.metaKey||e.altKey)return;
+    if(e.key==='Escape'){cancel();togglePanel(false);if(clean())focusMode();return}
+    if(document.body.classList.contains('calibrating'))return;
+    const key={c:'eyes',r:'reset',d:'guides',f:'focus'}[e.key.toLowerCase()];
+    if(key)$(key).click()
+  };
+  $('save').onclick=()=>{
+    if(!grid)return;
+    const out=document.createElement('canvas'),s=1600/Math.max(grid.w,grid.h);
+    out.width=Math.round(grid.w*s);out.height=Math.round(grid.h*s);
+    const original={canvas,ctx,W,H,dpr,grid,showGuides,mouse,ripples};
+    const elapsed=Math.max(current(),2600);
+    try{
+      canvas=out;ctx=out.getContext('2d');W=out.width;H=out.height;dpr=1;showGuides=false;
+      ripples=[];
+      mouse={...mouse,x:(mouse.x-grid.x)*s,y:(mouse.y-grid.y)*s};
+      grid={...grid,x:0,y:0,w:W,h:H,cellW:W/grid.cols,cellH:H/grid.rows,fs:grid.fs*s};
+      draw(startTime+elapsed);
+    }finally{({canvas,ctx,W,H,dpr,grid,showGuides,mouse,ripples}=original)}
+    const a=document.createElement('a');a.href=out.toDataURL();a.download='Afterglow.png';a.click()
+  };
+  window.addEventListener('resize',resize);
+  adjust();
+  // -------------------------------------------------------- recording hooks
+  // ?clean=1 hides the interface, ?static=1 stops the animation loop so frames
+  // can be stepped one at a time with window.__frame(t, x, y).
+  var params = new URLSearchParams(location.search);
+  if (params.get('clean') === '1') document.body.classList.add('clean');
+  if (params.get('guides') === '1') showGuides = true;
+  if (params.get('cursor') === '1') CFG.cursorDot = true;
+  if (params.get('static') === '1') staticMode = true;
+
+  // __frame takes milliseconds since the portrait appeared, so a recorder can
+  // step time exactly instead of hoping the clock lines up.
+  window.__frame = function (elapsed, mx, my) {
+    if (mx !== undefined) { mouse.x = mx; mouse.y = my; mouse.has = true; }
+    draw(startTime + elapsed);
+    ripples = ripples.filter(function (r) { return r.t > elapsed - 2400; });
+  };
+  window.__ready = function () { return !!grid; };
+  window.__setCfg = function (o) { Object.assign(CFG, o); buildGrid(); };
+  window.__blink = function (elapsed) { blinkAt = elapsed; nextBlink = elapsed + 1e6; };
+  window.__bench = function (n) {
+    var a = performance.now();
+    for (var k = 0; k < n; k++) draw(startTime + 3000 + k * 16);
+    return (performance.now() - a) / n;
+  };
+  window.__click = function (x, y, elapsed) {
+    ripples.push({ x: x, y: y, t: elapsed });
+  };
+  window.__portrait = function () { return grid ? { cols: grid.cols, rows: grid.rows, x: grid.x, y: grid.y, w: grid.w, h: grid.h } : null; };
+
+  // -------------------------------------------------------------------- start
+  resize();
+  setPhoto(DEMO_SRC, 'demo');
+  if (!staticMode) requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

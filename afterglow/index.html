@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Afterglow · Already looking at me</title>
+<style>
+@font-face{font-family:Book;src:url(public/fonts/PlayfairDisplay_400Regular.ttf)}
+@font-face{font-family:Book;font-style:italic;src:url(public/fonts/PlayfairDisplay_400Regular_Italic.ttf)}
+@font-face{font-family:Hand;src:url(public/fonts/Caveat_400Regular.ttf)}
+body{margin:0;background:#080706;color:#ffe8db;display:grid;place-items:center;height:100dvh;font:14px system-ui}
+canvas{width:min(100vw,56.25dvh);display:block}
+nav{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));display:flex;gap:6px}
+a,button{font:inherit;color:inherit;text-decoration:none;background:#211b19ec;border-radius:26px;padding:11px 14px;border:1px solid #ffe8db3b;cursor:pointer}
+#error{position:fixed;top:2%}
+</style>
+<canvas id="stage" aria-label="A portrait drawn with characters and a love note"></canvas>
+<div id="error" role="status"></div>
+<nav><button id="music">Sound on</button><button id="pause">Pause</button><a href="?reel&code" id="code">Code</a><a href="studio.html">Studio</a></nav>
+<audio src="public/love.mp3" loop></audio>
+<script src="src/message.js"></script>
+<script src="src/player.js"></script>
+<script src="src/reel.js"></script>
+<script>if(location.protocol==="file:")document.querySelector("#error").textContent="Open via a local server. See README.md for the launch command."</script>
+</html>
